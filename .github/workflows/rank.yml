@@ -31,6 +31,9 @@ permissions:
 jobs:
   read:
     runs-on: ubuntu-latest
+    # The keepalive step below pushes a commit, which needs more than read.
+    permissions:
+      contents: write
     # Sixty-four questions at four seconds apart, plus Apple taking its time: about eight minutes when nothing
     # goes wrong, and a retry on a 429 waits longer still.
     timeout-minutes: 25
@@ -49,3 +52,43 @@ jobs:
           # By hand means read it now, whatever the day already holds.
           RANKINGS_FORCE: ${{ github.event_name == 'workflow_dispatch' && '1' || '' }}
         run: node rank.mjs
+
+      # Why this repository has to commit something now and then.
+      #
+      # GitHub disables the schedule of a public repository's workflow after sixty days without repository
+      # activity. This repository reads Apple and posts the readings over HTTP; it never writes anything to
+      # itself, so from GitHub's point of view it had been idle since the last push on 14 October 2026. On
+      # 13 December the schedule was switched off — state disabled_inactivity — and the readings stopped. Every
+      # run up to that day had succeeded, so nothing in the logs said anything was wrong, and nine days passed
+      # before anyone noticed.
+      #
+      # A workflow that has been disabled does not run, so it cannot turn itself back on: a self-enabling step
+      # here could never fire when it was needed. The authors of efrecon/gh-action-keepalive tried toggling the
+      # workflow state and record that it did not beat the deadline, which is the other reason this commits
+      # instead. Preventing the disable is the only thing that works from inside.
+      #
+      # Honest about the limit: GitHub documents the sixty-day rule but not which operations count as activity,
+      # and does not say whether a push made with GITHUB_TOKEN counts. If it turns out not to, this step will not
+      # save the schedule — so HQ also watches the readings themselves and raises an incident when the newest one
+      # is more than forty-eight hours old (checkRankingsFresh in lib/automation/watch.js). That alarm is the
+      # guarantee; this step is the prevention.
+      #
+      # Only on a schedule, and only when the last commit is already a month old, so this adds about twelve
+      # commits a year rather than four a day. A push made with GITHUB_TOKEN does not start another workflow run,
+      # so there is no loop.
+      - name: Keep the repository active, so GitHub does not disable the schedule
+        if: github.event_name == 'schedule'
+        run: |
+          set -eu
+          days=$(( ( $(date -u +%s) - $(git log -1 --format=%ct) ) / 86400 ))
+          echo "Days since the last commit: $days"
+          if [ "$days" -lt 30 ]; then
+            echo "Recent enough; nothing to commit."
+            exit 0
+          fi
+          date -u +%Y-%m-%dT%H:%M:%SZ > .github/last-activity
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add .github/last-activity
+          git commit -m 'Keep the schedule alive: GitHub disables it after sixty days without repository activity'
+          git push

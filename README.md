@@ -50,3 +50,24 @@ No network, no waiting: `fetch` is replaced and so is the pause between question
 
 It writes the readings down, one row per day, country and term, and draws the App Store rank tile and the line in
 the morning briefing from them. A day that is posted twice replaces itself instead of doubling.
+
+## Why it commits a file it never reads
+
+GitHub switches off the schedule of a public repository's workflow after sixty days without repository activity.
+This repository talks to Apple and posts to the dashboard over HTTP and never writes to itself, so GitHub counted
+it as idle from the last push on 14 October 2026 and disabled the schedule on 13 December. The readings simply
+stopped. Every run before that had succeeded, nothing failed, and no log said anything was wrong.
+
+So the workflow now writes the date into `.github/last-activity` and pushes it, but only on a scheduled run and
+only when the newest commit is already thirty days old: about twelve commits a year. Nothing reads the file. Its
+only job is to be a push.
+
+A disabled workflow does not run, which is why it cannot be fixed from inside by having the job turn itself back
+on — that step would never fire on the day it was needed. The keepalive action most projects use
+(`efrecon/gh-action-keepalive`) records that toggling the workflow state did not beat the deadline either, which
+is the other reason this commits instead.
+
+What is not certain: GitHub documents the sixty-day rule but not which operations count as activity, and says
+nothing about whether a push made with `GITHUB_TOKEN` counts. If it does not, this will not save the schedule.
+That is why the dashboard also watches the readings themselves and raises an incident when the newest one is more
+than forty-eight hours old. The alarm is the guarantee; this file is the prevention.
