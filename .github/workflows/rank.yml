@@ -77,7 +77,8 @@ jobs:
       # commits a year rather than four a day. A push made with GITHUB_TOKEN does not start another workflow run,
       # so there is no loop.
       - name: Keep the repository active, so GitHub does not disable the schedule
-        if: github.event_name == 'schedule'
+        # Also when the reading itself failed: a month of Apple refusing would otherwise end in a disabled schedule.
+        if: ${{ !cancelled() && github.event_name == 'schedule' }}
         run: |
           set -eu
           days=$(( ( $(date -u +%s) - $(git log -1 --format=%ct) ) / 86400 ))
